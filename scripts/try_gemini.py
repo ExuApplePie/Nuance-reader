@@ -20,6 +20,16 @@ from pydantic import BaseModel, Field, ValidationError
 
 # Tried in order until one answers. Keep only free-tier models here.
 MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+# The other models reject "minimal", so they get "low" instead.
+MINIMAL_THINKING_MODELS = {"gemini-helium", "gemini-3.5-flash-lite"}
+# What --compare runs: (model, thinking level)
+COMPARISONS = [
+    ("gemini-helium", "minimal"),
+    ("gemini-helium", "low"),
+    ("gemini-4-hydrogen", "low"),
+    ("gemini-3.8-flash", "low"),
+    ("gemini-3.5-flash-lite", "minimal"),
+]
 # Another model may still work after these: not found, limit reached, or server trouble.
 TRY_NEXT_MODEL = {404, 429, 500, 502, 503, 504}
 # This is also sent to Google as the deadline for its answer.
@@ -58,7 +68,10 @@ def build_prompt(line: str, context: str, explain_in: str) -> str:
 
 def explain(
     client: genai.Client, model: str, thinking: str, line: str, context: str, explain_in: str
-) -> Reading:
+) -> tuple[Reading, str]:
+    """Return the reading and a short note on how many tokens it took."""
+    if thinking == "minimal" and model not in MINIMAL_THINKING_MODELS:
+        thinking = "low"
     response = client.models.generate_content(
         model=model,
         contents=build_prompt(line, context, explain_in),
@@ -68,7 +81,11 @@ def explain(
             "thinking_config": {"thinking_level": thinking},
         },
     )
-    return Reading.model_validate_json(response.text or "")
+    usage = response.usage_metadata
+    thought = (usage and usage.thoughts_token_count) or 0
+    written = (usage and usage.candidates_token_count) or 0
+    note = f"{thought} thinking + {written} answer tokens"
+    return Reading.model_validate_json(response.text or ""), note
 
 
 def show(line: str, reading: Reading) -> None:
@@ -100,13 +117,13 @@ def explain_with_fallback(
 ) -> tuple[str, Reading] | None:
     """Return the first model that answers and its reading, or None if every model fails."""
     for model in models:
-        print(f"Asking {model}... ", end="", flush=True)
+        print(f"Asking {model} ({thinking} thinking)... ", end="", flush=True)
         start = time.perf_counter()
         fatal = False
         reading = None
         try:
-            reading = explain(client, model, thinking, line, context, explain_in)
-            result = "answered"
+            reading, note = explain(client, model, thinking, line, context, explain_in)
+            result = f"answered ({note})"
         except errors.APIError as error:
             result = api_error_message(error)
             fatal = error.code not in TRY_NEXT_MODEL
@@ -138,9 +155,12 @@ def main() -> int:
     parser.add_argument("--model", help="use only this model, with no fallback")
     parser.add_argument(
         "--thinking",
-        choices=["low", "medium", "high"],
+        choices=["minimal", "low", "medium", "high"],
         default="low",
         help="higher is slower, but may explain hard lines better",
+    )
+    parser.add_argument(
+        "--compare", action="store_true", help="run one line through every model and show the times"
     )
     args = parser.parse_args()
 
@@ -154,6 +174,15 @@ def main() -> int:
     except ValueError:
         print("No API key found. Copy .env.example to .env and add your key.", file=sys.stderr)
         return 1
+
+    if args.compare:
+        line, context, explain_in = jobs[0]
+        for model, thinking in COMPARISONS:
+            print()
+            answer = explain_with_fallback(client, [model], thinking, line, context, explain_in)
+            if answer:
+                show(line, answer[1])
+        return 0
 
     models = [args.model] if args.model else list(MODELS)
     for line, context, explain_in in jobs:
