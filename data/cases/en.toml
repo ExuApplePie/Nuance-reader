@@ -1,0 +1,57 @@
+# English test lines, written by the person who is strongest in English.
+#
+# Fill in 5 of these. Empty ones are skipped.
+#   text      the line itself
+#   before    what was said just before it (optional)
+#   speaker   who says it, and their mood or relationship (optional)
+#   meaning   what it really means, in either language. Write this BEFORE you see the AI's answer
+#   tone      how it sounds (optional)
+#
+# Rules, because this repository is public:
+#   - Write your own lines. Do not copy them from books, games or shows.
+#   - Do not use real private messages.
+# Pick lines where you know every word but the meaning could still be missed.
+# To write a double quote inside the text, use \" like this: "He said \"sure\"."
+
+# Example
+[[case]]
+text = "Oh, tell me about it. I was up until three."
+before = "This homework is taking forever."
+speaker = "A classmate, tired"
+meaning = "Strong agreement: I know exactly what you mean, I had the same problem. Not a request to explain."
+tone = "Casual, sympathetic, a little complaining"
+
+[[case]]
+text = ""
+before = ""
+speaker = ""
+meaning = ""
+tone = ""
+
+[[case]]
+text = ""
+before = ""
+speaker = ""
+meaning = ""
+tone = ""
+
+[[case]]
+text = ""
+before = ""
+speaker = ""
+meaning = ""
+tone = ""
+
+[[case]]
+text = ""
+before = ""
+speaker = ""
+meaning = ""
+tone = ""
+
+[[case]]
+text = ""
+before = ""
+speaker = ""
+meaning = ""
+tone = ""

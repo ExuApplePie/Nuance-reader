@@ -42,6 +42,16 @@ Each person uses their own key. `.env` is ignored by Git, so the key stays on yo
 
 **Do not paste private messages.** Google may use free-tier text to improve its products.
 
+### Run the test lines
+
+Write your lines and their true meanings in `data/cases/en.toml` (English) and `data/cases/ja.toml` (Japanese). Then run:
+
+```
+python scripts/run_cases.py
+```
+
+It sends each line to one model and writes a report in `results/`. Open the report, compare the AI's answer with the true meaning, and mark each one right, partly right or wrong.
+
 The test is in Python because it is the quickest way to check the API. Python or C# for the app itself is still undecided.
 
 ## Gemini APIを試す（日本語）
@@ -52,6 +62,8 @@ Python 3.10以上と、[Google AI Studio](https://aistudio.google.com/apikey)の
 2. `pip install -r requirements.txt` を実行します。
 3. `.env.example` をコピーして `.env` という名前にし、自分のキーを貼り付けます。
 4. `python scripts/try_gemini.py` を実行します。
+
+**テスト用の文**は `data/cases/ja.toml` に、本当の意味と一緒に書きます。`python scripts/run_cases.py` を実行すると、`results/` に結果が出ます。AIの答えと本当の意味を比べて、right（合っている）、partly right（一部違う）、wrong（違う）のどれかに印を付けます。
 
 キーは1人ずつ自分のものを使います。`.env` はGitに入らないので、キーは自分のPCだけに残ります。
 

@@ -1,3 +1,4 @@
 google-genai>=3.12,<4
 pydantic>=2.14,<3
 python-dotenv>=1.0,<2
+tomli>=2,<3; python_version < "3.11"

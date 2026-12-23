@@ -237,6 +237,16 @@ def explain_with_fallback(
     return held
 
 
+def make_client(timeout_ms: int) -> genai.Client | None:
+    load_dotenv()
+    try:
+        # One attempt per model: the library's own retries would multiply with our fallbacks.
+        return genai.Client(http_options={"timeout": timeout_ms, "retry_options": {"attempts": 1}})
+    except ValueError:
+        print("No API key found. Copy .env.example to .env and add your key.", file=sys.stderr)
+        return None
+
+
 def main() -> int:
     # Windows terminals do not always default to UTF-8, which Japanese needs.
     sys.stdout.reconfigure(encoding="utf-8")
@@ -258,18 +268,12 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    load_dotenv()
     jobs = [(args.line, args.context, args.explain_in)] if args.line else SAMPLES
     long_wait = args.compare or args.thinking != "minimal"
     timeout_ms = LONG_TIMEOUT_MS if long_wait else TIMEOUT_MS
     give_up_after_s = timeout_ms / 1000 + 2  # lets Google's own timeout message arrive first
-    try:
-        # One attempt per model: the library's own retries would multiply with our fallbacks.
-        client = genai.Client(
-            http_options={"timeout": timeout_ms, "retry_options": {"attempts": 1}}
-        )
-    except ValueError:
-        print("No API key found. Copy .env.example to .env and add your key.", file=sys.stderr)
+    client = make_client(timeout_ms)
+    if client is None:
         return 1
 
     if args.compare:

@@ -151,7 +151,7 @@ Memory is a short card that people can read and edit, not a stored chat history.
 | --- | --- | --- |
 | Phrase list entry | `data/phrases.csv` | ID, main spelling, variants, standard form, meaning, language, status (new or confirmed), confirmed by, last matched |
 | Relationship card | `data/cards/*.yaml` | ID, name or nickname, closeness, who is senior, usual register, jokes, things to avoid |
-| Test case | `data/cases.jsonl` | text, context, speaker, true meaning, tone, who wrote the answer |
+| Test case | `data/cases/*.toml` | text, what came before, speaker, true meaning, tone. One file per language, so each person edits their own |
 | Lookup | SQLite | ID, person, input, result, status, trace ID, model, prompt version, time |
 | Feedback | SQLite | lookup, who, right / partly / wrong, correction |
 | Event and trace | SQLite | trace ID, step, start, duration, attempt, result, error type, tokens (never message text) |
@@ -285,7 +285,7 @@ nuance-reader/
   engine/     engine.py, models.py, checks.py
   parts/      phrase_list.py, llm.py, store.py, trace.py
   prompts/    read.md, send_landing.md, send_compare.md
-  data/       phrases.csv, cases.jsonl, cards/ (ignored by Git)
+  data/       phrases.csv, cases/, cards/ (ignored by Git)
   migrations/ numbered database upgrades
   config.toml models, limits, timeouts
   evals/      run.py
