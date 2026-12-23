@@ -33,7 +33,9 @@ COMPARISONS = [
 # Another model may still work after these: not found, limit reached, or server trouble.
 TRY_NEXT_MODEL = {404, 429, 500, 502, 503, 504}
 # This is also sent to Google as the deadline for its answer.
-TIMEOUT_MS = 60_000
+TIMEOUT_MS = 15_000
+# For --compare and higher thinking levels, where slow answers are expected.
+LONG_TIMEOUT_MS = 60_000
 LANGUAGES = {"en": "English", "ja": "Japanese"}
 
 # (line, what came before it, explanation language)
@@ -157,7 +159,7 @@ def main() -> int:
     parser.add_argument(
         "--thinking",
         choices=["minimal", "low", "medium", "high"],
-        default="low",
+        default="minimal",
         help="higher is slower, but may explain hard lines better",
     )
     parser.add_argument(
@@ -167,10 +169,11 @@ def main() -> int:
 
     load_dotenv()
     jobs = [(args.line, args.context, args.explain_in)] if args.line else SAMPLES
+    long_wait = args.compare or args.thinking != "minimal"
     try:
         # One attempt per model: the library's own retries would multiply with our fallbacks.
         client = genai.Client(
-            http_options={"timeout": TIMEOUT_MS, "retry_options": {"attempts": 1}}
+            http_options={"timeout": LONG_TIMEOUT_MS if long_wait else TIMEOUT_MS, "retry_options": {"attempts": 1}}
         )
     except ValueError:
         print("No API key found. Copy .env.example to .env and add your key.", file=sys.stderr)

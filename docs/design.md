@@ -245,7 +245,8 @@ The language’s standard logging library and one small trace helper cover all f
 
 Starting values, to adjust once there is real data:
 
-- Each model call times out after 30 seconds, and a whole lookup after 90.
+- Each model call times out after 15 seconds, and a whole lookup after 60.
+- Read mode uses minimal thinking. In the first test, Gemini Helium answered in 2 seconds that way, and ran past 60 seconds with low thinking.
 - Retries wait about 1 second, then 4, with a little randomness. If the service says how long to wait, use that instead.
 - Turn off the model library’s own retries, or they multiply with ours.
 - If a free model is busy or at its limit, try the next free one: Gemini Helium, 4 Hydrogen, 3.8 Flash, then 3.5 Flash-Lite.
