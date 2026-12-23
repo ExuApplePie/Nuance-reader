@@ -18,7 +18,8 @@ from google.genai import errors
 from pydantic import BaseModel, Field, ValidationError
 
 DEFAULT_MODEL = "gemini-4-hydrogen"
-TIMEOUT_MS = 60_000
+# This is also sent to Google as the deadline for its answer.
+TIMEOUT_MS = 120_000
 LANGUAGES = {"en": "English", "ja": "Japanese"}
 
 # (line, what came before it, explanation language)
@@ -51,13 +52,16 @@ def build_prompt(line: str, context: str, explain_in: str) -> str:
     )
 
 
-def explain(client: genai.Client, model: str, line: str, context: str, explain_in: str) -> Reading:
+def explain(
+    client: genai.Client, model: str, thinking: str, line: str, context: str, explain_in: str
+) -> Reading:
     response = client.models.generate_content(
         model=model,
         contents=build_prompt(line, context, explain_in),
         config={
             "response_mime_type": "application/json",
             "response_json_schema": Reading.model_json_schema(),
+            "thinking_config": {"thinking_level": thinking},
         },
     )
     return Reading.model_validate_json(response.text or "")
@@ -81,6 +85,8 @@ def api_error_message(error: errors.APIError, model: str) -> str:
         403: "This key is not allowed to use the API. Check it in Google AI Studio.",
         404: f"The model '{model}' was not found. Try another one with --model.",
         429: "A free-tier limit was reached. Wait a minute, or try again tomorrow.",
+        503: "Gemini is busy. Try again in a minute, or try another model with --model.",
+        504: "Gemini took too long. Try again, or try another model with --model.",
     }
     hint = hints.get(error.code, "This may be temporary. Try again in a minute.")
     return f"Gemini returned error {error.code}: {error.message}\n{hint}"
@@ -96,6 +102,12 @@ def main() -> int:
     parser.add_argument("--context", default="", help="what was said just before")
     parser.add_argument("--explain-in", choices=LANGUAGES, default="en")
     parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument(
+        "--thinking",
+        choices=["low", "medium", "high"],
+        default="low",
+        help="higher is slower, but may explain hard lines better",
+    )
     args = parser.parse_args()
 
     load_dotenv()
@@ -107,8 +119,9 @@ def main() -> int:
         return 1
 
     for line, context, explain_in in jobs:
+        print(f"\nAsking {args.model}...", flush=True)
         try:
-            show(line, explain(client, args.model, line, context, explain_in))
+            show(line, explain(client, args.model, args.thinking, line, context, explain_in))
         except errors.APIError as error:
             print(api_error_message(error, args.model), file=sys.stderr)
             return 1
