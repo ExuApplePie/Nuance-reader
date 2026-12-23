@@ -18,9 +18,12 @@ from google import genai
 from google.genai import errors
 from pydantic import BaseModel, Field, ValidationError
 
-DEFAULT_MODEL = "gemini-4-hydrogen"
+# Tried in order until one answers. Keep only free-tier models here.
+MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+# Another model may still work after these: not found, limit reached, or server trouble.
+TRY_NEXT_MODEL = {404, 429, 500, 502, 503, 504}
 # This is also sent to Google as the deadline for its answer.
-TIMEOUT_MS = 120_000
+TIMEOUT_MS = 60_000
 LANGUAGES = {"en": "English", "ja": "Japanese"}
 
 # (line, what came before it, explanation language)
@@ -79,18 +82,48 @@ def show(line: str, reading: Reading) -> None:
         print(f"  - {phrase.surface} ({phrase.standard_form}): {phrase.meaning}{warning}")
 
 
-def api_error_message(error: errors.APIError, model: str) -> str:
-    hints = {
-        400: "Check that GEMINI_API_KEY in .env is correct.",
-        401: "Check that GEMINI_API_KEY in .env is correct.",
-        403: "This key is not allowed to use the API. Check it in Google AI Studio.",
-        404: f"The model '{model}' was not found. Try another one with --model.",
-        429: "A free-tier limit was reached. Wait a minute, or try again tomorrow.",
-        503: "Gemini is busy. Try again in a minute, or try another model with --model.",
-        504: "Gemini took too long. Try again, or try another model with --model.",
+def api_error_message(error: errors.APIError) -> str:
+    reasons = {
+        400: "the request was refused. Check GEMINI_API_KEY in .env",
+        401: "the API key was refused. Check GEMINI_API_KEY in .env",
+        403: "this key is not allowed to use the API. Check it in Google AI Studio",
+        404: "model not found",
+        429: "free-tier limit reached",
+        503: "busy",
+        504: "took too long",
     }
-    hint = hints.get(error.code, "This may be temporary. Try again in a minute.")
-    return f"Gemini returned error {error.code}: {error.message}\n{hint}"
+    return f"{reasons.get(error.code, 'server error')} ({error.code}: {error.message})"
+
+
+def explain_with_fallback(
+    client: genai.Client, models: list[str], thinking: str, line: str, context: str, explain_in: str
+) -> tuple[str, Reading] | None:
+    """Return the first model that answers and its reading, or None if every model fails."""
+    for model in models:
+        print(f"Asking {model}... ", end="", flush=True)
+        start = time.perf_counter()
+        fatal = False
+        reading = None
+        try:
+            reading = explain(client, model, thinking, line, context, explain_in)
+            result = "answered"
+        except errors.APIError as error:
+            result = api_error_message(error)
+            fatal = error.code not in TRY_NEXT_MODEL
+        except ValidationError:
+            result = "the answer was not in the shape we asked for"
+        except httpx2.TimeoutException:
+            result = "took too long"
+        except httpx2.HTTPError as error:
+            result = f"could not reach Gemini. Check your internet connection ({error})"
+            fatal = True
+        # Measured here, not by Gemini, and shown for failed calls too.
+        print(f"{time.perf_counter() - start:.1f} s, {result}")
+        if reading:
+            return model, reading
+        if fatal:
+            break
+    return None
 
 
 def main() -> int:
@@ -102,7 +135,7 @@ def main() -> int:
     parser.add_argument("line", nargs="?", help="leave out to run two sample lines")
     parser.add_argument("--context", default="", help="what was said just before")
     parser.add_argument("--explain-in", choices=LANGUAGES, default="en")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--model", help="use only this model, with no fallback")
     parser.add_argument(
         "--thinking",
         choices=["low", "medium", "high"],
@@ -114,30 +147,25 @@ def main() -> int:
     load_dotenv()
     jobs = [(args.line, args.context, args.explain_in)] if args.line else SAMPLES
     try:
-        client = genai.Client(http_options={"timeout": TIMEOUT_MS})
+        # One attempt per model: the library's own retries would multiply with our fallbacks.
+        client = genai.Client(
+            http_options={"timeout": TIMEOUT_MS, "retry_options": {"attempts": 1}}
+        )
     except ValueError:
         print("No API key found. Copy .env.example to .env and add your key.", file=sys.stderr)
         return 1
 
+    models = [args.model] if args.model else list(MODELS)
     for line, context, explain_in in jobs:
-        print(f"\nAsking {args.model}...", flush=True)
-        start = time.perf_counter()
-        try:
-            try:
-                reading = explain(client, args.model, args.thinking, line, context, explain_in)
-            finally:
-                # Measured here, not by Gemini, and shown for failed calls too.
-                print(f"Response time: {time.perf_counter() - start:.1f} s", flush=True)
-            show(line, reading)
-        except errors.APIError as error:
-            print(api_error_message(error, args.model), file=sys.stderr)
+        print()
+        answer = explain_with_fallback(client, models, args.thinking, line, context, explain_in)
+        if answer is None:
+            print("No model could explain this line.", file=sys.stderr)
             return 1
-        except ValidationError:
-            print("Gemini answered, but not in the shape we asked for. Try again.", file=sys.stderr)
-            return 1
-        except httpx2.HTTPError as error:
-            print(f"Could not reach Gemini: {error}", file=sys.stderr)
-            return 1
+        model, reading = answer
+        show(line, reading)
+        # Start the next line with the model that just worked.
+        models = models[models.index(model):]
     return 0
 
 

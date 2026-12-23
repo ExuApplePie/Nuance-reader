@@ -36,6 +36,8 @@ With no arguments, it explains one Japanese line in English and one English line
 python scripts/try_gemini.py "I'm down." --context "Want to get ramen?" --explain-in ja
 ```
 
+If a model is busy, the script tries the next free one: Gemini Helium, 4 Hydrogen, 3.8 Flash, then 3.5 Flash-Lite. To use only one, add `--model gemini-helium`.
+
 Each person uses their own key. `.env` is ignored by Git, so the key stays on your computer.
 
 **Do not paste private messages.** Google may use free-tier text to improve its products.

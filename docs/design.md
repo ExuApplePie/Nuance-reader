@@ -23,7 +23,7 @@ Read mode is free, and Send mode costs about 1 US dollar per 1,000 checks. The s
 
 | Text | Model | Cost | Is the text used to improve products? |
 | --- | --- | --- | --- |
-| Book and game lines (Read) | [Gemini 4 Hydrogen, free tier](https://aistudio.google.com/docs/pricing) | Free, with usage limits | Yes |
+| Book and game lines (Read) | [Gemini Helium, free tier](https://aistudio.google.com/docs/pricing) | Free, with usage limits | Yes |
 | Private messages (Send, or Read on a private message) | [Claude Haiku 5.5, paid](https://platform.claude.com/docs/en/about-claude/pricing) | About 0.05 US cents per model call | [Not for training by default](https://privacy.claude.com/en/articles/7996885), unless you opt in or send feedback |
 
 The Haiku estimate assumes 1,500 tokens in and 700 out per call, at $0.10 and $0.50 per million tokens. Send mode makes two calls.
@@ -130,7 +130,7 @@ class Phrase(BaseModel):
     reusable: bool = Field(description="True if other people commonly say it")
 
 response = client.models.generate_content(
-    model="gemini-4-hydrogen",
+    model="gemini-helium",
     contents=prompt,
     config={
         "response_mime_type": "application/json",
@@ -248,6 +248,7 @@ Starting values, to adjust once there is real data:
 - Each model call times out after 30 seconds, and a whole lookup after 90.
 - Retries wait about 1 second, then 4, with a little randomness. If the service says how long to wait, use that instead.
 - Turn off the model library’s own retries, or they multiply with ours.
+- If a free model is busy or at its limit, try the next free one: Gemini Helium, 4 Hydrogen, 3.8 Flash, then 3.5 Flash-Lite.
 - In Send mode, a failed second call retries alone. The first result is kept.
 - A failure never switches a lookup to a paid model, or sends private text to a free one.
 
