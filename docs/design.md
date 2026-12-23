@@ -13,7 +13,7 @@ Build a small app that explains what a line of Japanese or English really means,
 | Structure | One app, four modules | Two users do not need separate services | The interface and engine need separate deploys |
 | Data shapes | Typed classes (Pydantic models or C# records) | One definition drives the model’s output, validation and the interface | No planned change |
 | Model | Gemini free tier for Read, Claude Haiku 5.5 for Send | Works on any laptop, and costs nothing or close to it | It misses the bar on the test set |
-| Shared data | Text files in a private Git repository, loaded into SQLite | Both people can edit them, and every change has a history | A third person joins |
+| Shared data | Text files in a public Git repository, loaded into SQLite | Both people can edit them, and every change has a history | A third person joins |
 | Local history | SQLite | A small database in one file, with nothing to host | Lookups must sync between computers |
 | Observability | Local metrics, events, logs and traces (MELT) | Explains failures without a monitoring server | The app is hosted for other people |
 
@@ -34,11 +34,19 @@ If a free limit is reached, the app says so and shows any phrase list matches. I
 
 The suggested start is option A in the [diagrams](diagrams/en/README.md): each person runs their own copy on their own laptop, with their own API key. Neither person depends on the other’s computer being on.
 
-| Shared through the private Git repository | Kept on each computer |
+| Shared through the public Git repository | Kept on each computer |
 | --- | --- |
-| Code, prompts, phrase list, test cases, the collaborators’ own relationship card | API keys, lookup history, feedback, relationship cards about anyone else |
+| Code, prompts, phrase list, test cases we wrote ourselves | API keys, lookup history, feedback, all relationship cards |
 
 Gemini is [available in both Canada and Japan](https://ai.google.dev/gemini-api/docs/available-regions). A correction worth sharing is added to the phrase list or the test cases, so private lookups stay private to each person.
+
+The repository is public, so anyone can read it, but only collaborators can change it. Three rules keep it safe to publish:
+
+- **Test lines are our own.** Never copy them from books or games.
+- **Personal data stays off GitHub.** API keys, relationship cards and the local database are ignored by Git.
+- **Phrase entries are checked first.** Before confirming one, make sure it holds only the phrase and its meaning, with nothing from a private conversation.
+
+Deleting a file later does not remove it from the Git history, so check before committing.
 
 Option B, one shared website, can wait until someone wants to use the tool without installing anything.
 
@@ -142,7 +150,7 @@ Memory is a short card that people can read and edit, not a stored chat history.
 | Data | Where | Fields |
 | --- | --- | --- |
 | Phrase list entry | `data/phrases.csv` | ID, main spelling, variants, standard form, meaning, language, status (new or confirmed), confirmed by, last matched |
-| Relationship card | `data/cards/*.yaml` | ID, name or nickname, closeness, who is senior, usual register, jokes, things to avoid, private or shared |
+| Relationship card | `data/cards/*.yaml` | ID, name or nickname, closeness, who is senior, usual register, jokes, things to avoid |
 | Test case | `data/cases.jsonl` | text, context, speaker, true meaning, tone, who wrote the answer |
 | Lookup | SQLite | ID, person, input, result, status, trace ID, model, prompt version, time |
 | Feedback | SQLite | lookup, who, right / partly / wrong, correction |
@@ -150,9 +158,9 @@ Memory is a short card that people can read and edit, not a stored chat history.
 
 **Setting up a card.** The People page starts from a template: friend, coworker, boss or teacher. You adjust a few choices and save. When you check a message, you pick the person, and call 1 reads the draft using that card.
 
-**Who sees a card.** Cards about other people are saved only on your own computer, in a folder that Git ignores. A card is sent to the paid model along with the draft when you check a message to that person, so use a nickname. Only the card for the two collaborators is shared through Git.
+**Who sees a card.** Every card is saved only on your own computer, in a folder that Git ignores. A card is sent to the paid model along with the draft when you check a message to that person, so use a nickname. For the card about the two collaborators, each person keeps a copy.
 
-**How the card learns.** After a Send check, the engine may suggest one change, such as “Teasing seems fine between you.” It is saved only when a person accepts it. Both collaborators can see and edit the card about the two of them, because hidden notes about each other would damage trust.
+**How the card learns.** After a Send check, the engine may suggest one change, such as “Teasing seems fine between you.” It is saved only when a person accepts it. When the card about the two collaborators changes, send the other person the new copy, because hidden notes about each other would damage trust.
 
 **How the phrase list builds itself.** The prompt asks the AI to return every phrase it explains, with a standard form, a meaning, and whether it is reusable. Ordinary code then decides what to save:
 
@@ -266,7 +274,7 @@ nuance-reader/
   engine/     engine.py, models.py, checks.py
   parts/      phrase_list.py, llm.py, store.py, trace.py
   prompts/    read.md, send_landing.md, send_compare.md
-  data/       phrases.csv, cases.jsonl, cards/
+  data/       phrases.csv, cases.jsonl, cards/ (ignored by Git)
   migrations/ numbered database upgrades
   config.toml models, limits, timeouts
   evals/      run.py
@@ -275,7 +283,7 @@ nuance-reader/
 
 | Stage | Main work | Good first tasks | Done when |
 | --- | --- | --- | --- |
-| 1. Script | Connect the AI, write the first prompt, start a log with trace IDs | Add 10 test lines with their true meanings | One line gives an explanation |
+| 1. Script | Connect the AI, write the first prompt, start a log with trace IDs | Write 10 test lines of our own, with their true meanings | One line gives an explanation |
 | 2. Checks | Build the engine, the self-building phrase list and error recovery | Write the quote check and confirm the first phrases | A wrong quote is caught, and a fake outage is handled |
 | 3. App page | Build the Read, Phrase list and Health pages | Write the Japanese labels and add the feedback buttons | We both use it for our own reading |
 | 4. Test | Compare our tool with a plain AI prompt | Judge how well it explains Japanese lines | We know if it beats the plain prompt |
@@ -289,8 +297,9 @@ The largest risk is a confident wrong answer that neither learner notices.
 | --- | --- |
 | Confident but wrong | Exact-quote check, visible alternatives, feedback on every lookup |
 | Pasted text contains instructions to the model | Mark the text as data in the prompt, and give the model no tools |
-| Private messages reach a free tier that may use them | A “private” switch sends text only to the paid model, and it is always on in Send mode. Keep keys and SQLite out of Git |
-| Book and game lines are copyrighted | Keep test lines short and the repository private, and write original examples for any public demo |
+| Private messages reach a free tier that may use them | A “private” switch sends text only to the paid model, and it is always on in Send mode. Keep keys, cards and SQLite out of Git |
+| Book and game lines are copyrighted | Write our own test lines, and never commit copied ones |
+| Something private is pushed to the public repository | Git ignores keys, cards and the database. Check each phrase entry before confirming it |
 | Culture turns into stereotypes | Prompts describe this speaker and relationship, never “Japanese people think” |
 | Logs leak private messages | Log only lengths, counts and IDs, and test that a marker phrase never appears |
 
