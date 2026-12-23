@@ -50,7 +50,7 @@ Write your lines and their true meanings in `data/cases/en.toml` (English) and `
 python scripts/run_cases.py
 ```
 
-It sends each line to one model and writes a report in `results/`. Open the report, compare the AI's answer with the true meaning, and mark each one right, partly right or wrong.
+It asks the models the same way as the script above, three lines at a time, and writes a report in `results/` that shows which model answered. Add `--model gemini-helium` to test one model on its own. Open the report, compare the AI's answer with the true meaning, and mark each one right, partly right or wrong.
 
 The test is in Python because it is the quickest way to check the API. Python or C# for the app itself is still undecided.
 

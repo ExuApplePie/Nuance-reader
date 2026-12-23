@@ -1,14 +1,16 @@
-"""Run every test line in data/cases through one model and write a report to judge.
+"""Run every test line in data/cases and write a report to judge.
 
     python scripts/run_cases.py
     python scripts/run_cases.py --model gemini-4-hydrogen --only ja
 
-It uses one model with no fallback, so that every answer in a report is comparable.
+It uses the same fallback as try_gemini.py, and the report says which model answered.
+With --model, every answer comes from that model, which is fairer for comparing models.
 """
 
 import argparse
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # Each line is explained in the other language, because that is what a learner needs.
 EXPLAIN_IN = {"ja": "en", "en": "ja"}
 STOP_AFTER_FAILURES = 3
+# Lines sent at the same time. More is faster, but reaches the free per-minute limit sooner.
+LINES_AT_ONCE = 3
 
 
 @dataclass
@@ -78,7 +82,7 @@ def report_section(number: int, case: Case, answer: Attempt | None, seconds: flo
         "",
         f"**AI tone:** {reading.tone}",
         "",
-        f"**AI certainty:** {reading.certainty} ({seconds:.1f} s)",
+        f"**AI certainty:** {reading.certainty} ({answer.model}, {seconds:.1f} s)",
         "",
     ]
     rows += [f"- {p.surface} ({p.standard_form}): {p.meaning}" for p in reading.phrases]
@@ -94,7 +98,7 @@ def main() -> int:
     sys.stderr.reconfigure(encoding="utf-8")
 
     parser = argparse.ArgumentParser(description="Run the test lines and write a report to judge.")
-    parser.add_argument("--model", default=MODELS[0])
+    parser.add_argument("--model", help="use only this model, with no fallback")
     parser.add_argument("--only", choices=EXPLAIN_IN, help="run just one language")
     args = parser.parse_args()
 
@@ -110,31 +114,43 @@ def main() -> int:
     if client is None:
         return 1
 
-    started = datetime.now()
-    report = ROOT / "results" / f"{started:%Y-%m-%d-%H%M%S}-{args.model}.md"
-    report.parent.mkdir(exist_ok=True)
-    text = f"# Test run: {args.model}\n\n{started:%Y-%m-%d %H:%M}, {len(cases)} lines\n\n"
-    answered = failures_in_a_row = 0
-    for number, case in enumerate(cases, start=1):
-        print(f"\n{number}/{len(cases)}  {case.text}")
+    models = [args.model] if args.model else MODELS
+
+    def run(number: int, case: Case) -> tuple[bool, str]:
         start = time.perf_counter()
         answer = explain_with_fallback(
             client,
-            [args.model],
+            models,
             "minimal",
             case.text,
             case.context,
             EXPLAIN_IN[case.language],
             TIMEOUT_MS / 1000 + 2,
+            label=f"Line {number}: ",
         )
-        text += report_section(number, case, answer, time.perf_counter() - start) + "\n"
-        # Saved after every line, so stopping early keeps what is done.
-        report.write_text(text, encoding="utf-8")
-        answered += answer is not None
-        failures_in_a_row = 0 if answer else failures_in_a_row + 1
-        if failures_in_a_row == STOP_AFTER_FAILURES:
-            print(f"\nStopped after {STOP_AFTER_FAILURES} failures in a row. Try again later.")
-            break
+        section = report_section(number, case, answer, time.perf_counter() - start)
+        return answer is not None, section
+
+    started = datetime.now()
+    name = args.model or "fallback"
+    report = ROOT / "results" / f"{started:%Y-%m-%d-%H%M%S}-{name}.md"
+    report.parent.mkdir(exist_ok=True)
+    heading = f"# Test run: {name}\n\n{started:%Y-%m-%d %H:%M}, {len(cases)} lines\n"
+    sections: dict[int, str] = {}
+    answered = failures_in_a_row = 0
+    # Each line is its own request, so lines cannot influence each other and one failure loses one line.
+    with ThreadPoolExecutor(LINES_AT_ONCE) as pool:
+        jobs = {pool.submit(run, number, case): number for number, case in enumerate(cases, start=1)}
+        for job in as_completed(jobs):
+            ok, sections[jobs[job]] = job.result()
+            # Saved after every line, so stopping early keeps what is done.
+            report.write_text("\n".join([heading, *(sections[n] for n in sorted(sections))]), encoding="utf-8")
+            answered += ok
+            failures_in_a_row = 0 if ok else failures_in_a_row + 1
+            if failures_in_a_row == STOP_AFTER_FAILURES:
+                print(f"Stopping after {STOP_AFTER_FAILURES} failures in a row. Try again later.")
+                pool.shutdown(wait=False, cancel_futures=True)
+                break
 
     print(f"\n{answered} of {len(cases)} lines answered. Report: {report.relative_to(ROOT)}")
     return 0 if answered == len(cases) else 1

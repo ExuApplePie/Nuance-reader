@@ -170,6 +170,7 @@ def explain_with_fallback(
     explain_in: str,
     give_up_after_s: float,
     retry: bool = True,
+    label: str = "",
 ) -> Attempt | None:
     """Ask one model, bring in the next if it is slow or fails, and return the first good answer."""
     results: queue.Queue[Attempt] = queue.Queue()
@@ -182,7 +183,7 @@ def explain_with_fallback(
 
     def log(text: str) -> None:
         # Measured here, not by Gemini.
-        print(f"[{time.perf_counter() - start:4.1f} s] {text}", flush=True)
+        print(f"{label}[{time.perf_counter() - start:4.1f} s] {text}\n", end="", flush=True)
 
     def ask(model: str) -> None:
         results.put(attempt(client, model, thinking, line, context, explain_in))
