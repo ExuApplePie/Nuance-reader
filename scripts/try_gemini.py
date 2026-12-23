@@ -9,6 +9,7 @@ so do not paste private messages here.
 
 import argparse
 import sys
+import time
 from typing import Literal
 
 import httpx2
@@ -120,8 +121,14 @@ def main() -> int:
 
     for line, context, explain_in in jobs:
         print(f"\nAsking {args.model}...", flush=True)
+        start = time.perf_counter()
         try:
-            show(line, explain(client, args.model, args.thinking, line, context, explain_in))
+            try:
+                reading = explain(client, args.model, args.thinking, line, context, explain_in)
+            finally:
+                # Measured here, not by Gemini, and shown for failed calls too.
+                print(f"Response time: {time.perf_counter() - start:.1f} s", flush=True)
+            show(line, reading)
         except errors.APIError as error:
             print(api_error_message(error, args.model), file=sys.stderr)
             return 1
