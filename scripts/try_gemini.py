@@ -22,25 +22,25 @@ from google.genai import errors
 from pydantic import BaseModel, Field, ValidationError
 
 # Asked in this order. Keep only free-tier models here.
-MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
-# Fast but less accurate, so its answer is held back while a better model may still reply.
-BACKUP_MODEL = "gemini-3.5-flash-lite"
+MODELS = ["gemini-helium", "gemini-4-hydrogen"]
 # If nobody has answered after this long, ask the next model as well.
 NEXT_MODEL_AFTER_S = 3
-# Stop waiting for a better model once a held answer is this old into the lookup.
-USE_BACKUP_AFTER_S = 10
-# The other models reject "minimal", so they get "low" instead.
-MINIMAL_THINKING_MODELS = {"gemini-helium", "gemini-3.5-flash-lite"}
+# An answer that misquotes the line is held back until now, in case a better one arrives.
+USE_HELD_ANSWER_AFTER_S = 10
+# Wait this long before asking a busy model again: first retry, then second.
+RETRY_WAITS_S = [1, 4]
+# Other models reject "minimal", so they get "low" instead.
+MINIMAL_THINKING_MODELS = {"gemini-helium"}
 # What --compare runs: (model, thinking level)
 COMPARISONS = [
     ("gemini-helium", "minimal"),
     ("gemini-helium", "low"),
     ("gemini-4-hydrogen", "low"),
-    ("gemini-3.8-flash", "low"),
-    ("gemini-3.5-flash-lite", "minimal"),
 ]
 # Another model may still work after these: not found, limit reached, or server trouble.
 TRY_NEXT_MODEL = {404, 429, 500, 502, 503, 504}
+# The same model may work a moment later after these.
+RETRY_SAME_MODEL = {500, 502, 503}
 # This is also sent to Google as the deadline for its answer.
 TIMEOUT_MS = 30_000
 # For --compare and higher thinking levels, where slow answers are expected.
@@ -127,6 +127,7 @@ class Attempt:
     message: str
     reading: Reading | None = None
     fatal: bool = False  # another model would fail the same way
+    retry: bool = False  # the same model may work in a moment
 
 
 def attempt(
@@ -139,9 +140,14 @@ def attempt(
         reading, note = explain(client, model, thinking, line, context, explain_in)
         return Attempt(model, f"answered with {thinking} thinking ({note})", reading)
     except errors.APIError as error:
-        return Attempt(model, api_error_message(error), fatal=error.code not in TRY_NEXT_MODEL)
+        return Attempt(
+            model,
+            api_error_message(error),
+            fatal=error.code not in TRY_NEXT_MODEL,
+            retry=error.code in RETRY_SAME_MODEL,
+        )
     except ValidationError:
-        return Attempt(model, "the answer was not in the shape we asked for")
+        return Attempt(model, "the answer was not in the shape we asked for", retry=True)
     except httpx2.TimeoutException:
         return Attempt(model, "took too long")
     except httpx2.HTTPError as error:
@@ -151,10 +157,8 @@ def attempt(
         return Attempt(model, f"unexpected problem: {error!r}", fatal=True)
 
 
-def is_weak(result: Attempt, line: str) -> bool:
-    """A usable answer, but worth waiting a little for a better one."""
-    misquoted = any(phrase.surface not in line for phrase in result.reading.phrases)
-    return result.model == BACKUP_MODEL or misquoted
+def misquotes(reading: Reading, line: str) -> bool:
+    return any(phrase.surface not in line for phrase in reading.phrases)
 
 
 def explain_with_fallback(
@@ -165,10 +169,12 @@ def explain_with_fallback(
     context: str,
     explain_in: str,
     give_up_after_s: float,
+    retry: bool = True,
 ) -> Attempt | None:
     """Ask one model, bring in the next if it is slow or fails, and return the first good answer."""
     results: queue.Queue[Attempt] = queue.Queue()
     waiting_to_start = list(models)
+    tries = dict.fromkeys(models, 0)
     running = 0
     held: Attempt | None = None
     start = time.perf_counter()
@@ -185,11 +191,12 @@ def explain_with_fallback(
         now = time.perf_counter() - start
         if now >= give_up_after_s:
             break
-        if held and now >= USE_BACKUP_AFTER_S:
+        if held and now >= USE_HELD_ANSWER_AFTER_S:
             break
         if waiting_to_start and now >= next_start:
             model = waiting_to_start.pop(0)
-            log(f"Asking {model}")
+            tries[model] += 1
+            log(f"Asking {model}" + (" again" if tries[model] > 1 else ""))
             # Daemon threads: a slow request we no longer need cannot keep the program open.
             threading.Thread(target=ask, args=(model,), daemon=True).start()
             running += 1
@@ -200,7 +207,7 @@ def explain_with_fallback(
         if waiting_to_start:
             wake_at.append(next_start)
         if held:
-            wake_at.append(USE_BACKUP_AFTER_S)
+            wake_at.append(USE_HELD_ANSWER_AFTER_S)
         try:
             result = results.get(timeout=max(0.01, min(wake_at) - now))
         except queue.Empty:
@@ -210,14 +217,18 @@ def explain_with_fallback(
         log(f"{result.model}: {result.message}")
         if result.fatal:
             break
-        if result.reading and not is_weak(result, line):
+        if result.reading and not misquotes(result.reading, line):
             return result
         if result.reading:
-            # Between two weak answers, prefer the one that is not from the backup model.
-            if held is None or held.model == BACKUP_MODEL:
-                held = result
-        else:
-            next_start = 0.0  # it failed, so do not wait before asking the next one
+            held = held or result
+            continue
+        if retry and result.retry and tries[result.model] <= len(RETRY_WAITS_S):
+            waiting_to_start.append(result.model)
+        if waiting_to_start:
+            # Ask an unused model at once, but give a busy one a moment.
+            already_tried = tries[waiting_to_start[0]]
+            wait = RETRY_WAITS_S[already_tried - 1] if already_tried else 0
+            next_start = time.perf_counter() - start + wait
 
     if held:
         log(f"Using the answer from {held.model}")
@@ -266,7 +277,7 @@ def main() -> int:
         for model, thinking in COMPARISONS:
             print()
             answer = explain_with_fallback(
-                client, [model], thinking, line, context, explain_in, give_up_after_s
+                client, [model], thinking, line, context, explain_in, give_up_after_s, retry=False
             )
             if answer:
                 show(line, answer.reading)
@@ -282,9 +293,8 @@ def main() -> int:
             print("No model could explain this line.", file=sys.stderr)
             return 1
         show(line, answer.reading)
-        if answer.model != BACKUP_MODEL:
-            # Ask the model that just worked first next time.
-            models.sort(key=lambda model: model != answer.model)
+        # Ask the model that just worked first next time.
+        models.sort(key=lambda model: model != answer.model)
     return 0
 
 

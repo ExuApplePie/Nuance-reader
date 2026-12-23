@@ -251,14 +251,16 @@ Starting values, to adjust once there is real data:
 - In Send mode, a failed second call retries alone. The first result is kept.
 - A failure never switches a lookup to a paid model, or sends private text to a free one.
 
-**Slow free models: a staggered start.** Free-tier response times are unpredictable. In our first two tests, the same model took 2 seconds once and timed out after 60 the next time, and a 34-second answer used no thinking tokens, so the time was spent waiting. Asking models one after another adds those waits together. Asking all of them every time would use up the free limits. So Read mode does this:
+**Slow free models: a staggered start.** Free-tier response times are unpredictable. In our first two tests, the same model took 2 seconds once and timed out after 60 the next time, and a 34-second answer used no thinking tokens, so the time was spent waiting. Asking models one after another adds those waits together. Asking both every time would use up the free limits. So Read mode does this:
 
 1. Ask Gemini Helium with minimal thinking.
-2. If nothing has come back after 3 seconds, also ask the next free model, and so on: 4 Hydrogen, 3.8 Flash, then 3.5 Flash-Lite. If a model fails, ask the next one at once.
+2. If nothing has come back after 3 seconds, also ask Gemini 4 Hydrogen. If Helium fails, ask Hydrogen at once.
 3. Use the first good answer and ignore the rest. Next time, start with the model that won.
-4. Hold back a weak answer, meaning one from 3.5 Flash-Lite or one with a misquoted phrase. Use it only if nothing better arrives within 10 seconds, and label it in the app.
+4. Hold back an answer with a misquoted phrase. Use it only if nothing better arrives within 10 seconds, and label it in the app.
 
-All of these models come from one company, so a wider outage can still stop them all. Then the app falls back to phrase list matches. Private messages never go through this list, because it uses free models.
+The older 3.x models are left out. In testing, 3.5 Flash-Lite invented a standard form, and 3.8 Flash never answered.
+
+Both models come from one company, so a wider outage can still stop them. Then the app falls back to phrase list matches. Private messages never go through this list, because it uses free models.
 
 Failures outside the model call:
 

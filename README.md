@@ -36,7 +36,7 @@ With no arguments, it explains one Japanese line in English and one English line
 python scripts/try_gemini.py "I'm down." --context "Want to get ramen?" --explain-in ja
 ```
 
-The script asks Gemini Helium first. If there is no answer after 3 seconds, it also asks the next free model, and uses the first good answer. The order is Helium, 4 Hydrogen, 3.8 Flash, then 3.5 Flash-Lite. To use only one, add `--model gemini-helium`. To see which is fastest for you, run `python scripts/try_gemini.py --compare`. It sends 5 requests.
+The script asks Gemini Helium first. If there is no answer after 3 seconds, it also asks Gemini 4 Hydrogen, and uses the first good answer. To use only one, add `--model gemini-helium`. To see which is fastest for you, run `python scripts/try_gemini.py --compare`. It sends 3 requests.
 
 Each person uses their own key. `.env` is ignored by Git, so the key stays on your computer.
 
