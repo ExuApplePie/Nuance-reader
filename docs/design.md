@@ -245,13 +245,20 @@ The language’s standard logging library and one small trace helper cover all f
 
 Starting values, to adjust once there is real data:
 
-- Each model call times out after 15 seconds, and a whole lookup after 60.
-- Read mode uses minimal thinking. In the first test, Gemini Helium answered in 2 seconds that way, and ran past 60 seconds with low thinking.
-- Retries wait about 1 second, then 4, with a little randomness. If the service says how long to wait, use that instead.
+- Each model call times out after 30 seconds, and so does the whole lookup.
+- The same model is retried only when no other model is left. Retries wait about 1 second, then 4, with a little randomness. If the service says how long to wait, use that instead.
 - Turn off the model library’s own retries, or they multiply with ours.
-- If a free model is busy or at its limit, try the next free one: Gemini Helium, 4 Hydrogen, 3.8 Flash, then 3.5 Flash-Lite.
 - In Send mode, a failed second call retries alone. The first result is kept.
 - A failure never switches a lookup to a paid model, or sends private text to a free one.
+
+**Slow free models: a staggered start.** Free-tier response times are unpredictable. In our first two tests, the same model took 2 seconds once and timed out after 60 the next time, and a 34-second answer used no thinking tokens, so the time was spent waiting. Asking models one after another adds those waits together. Asking all of them every time would use up the free limits. So Read mode does this:
+
+1. Ask Gemini Helium with minimal thinking.
+2. If nothing has come back after 3 seconds, also ask the next free model, and so on: 4 Hydrogen, 3.8 Flash, then 3.5 Flash-Lite. If a model fails, ask the next one at once.
+3. Use the first good answer and ignore the rest. Next time, start with the model that won.
+4. Hold back a weak answer, meaning one from 3.5 Flash-Lite or one with a misquoted phrase. Use it only if nothing better arrives within 10 seconds, and label it in the app.
+
+All of these models come from one company, so a wider outage can still stop them all. Then the app falls back to phrase list matches. Private messages never go through this list, because it uses free models.
 
 Failures outside the model call:
 

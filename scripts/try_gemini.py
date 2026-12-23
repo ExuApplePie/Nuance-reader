@@ -8,8 +8,11 @@ so do not paste private messages here.
 """
 
 import argparse
+import queue
 import sys
+import threading
 import time
+from dataclasses import dataclass
 from typing import Literal
 
 import httpx2
@@ -18,8 +21,14 @@ from google import genai
 from google.genai import errors
 from pydantic import BaseModel, Field, ValidationError
 
-# Tried in order until one answers. Keep only free-tier models here.
+# Asked in this order. Keep only free-tier models here.
 MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+# Fast but less accurate, so its answer is held back while a better model may still reply.
+BACKUP_MODEL = "gemini-3.5-flash-lite"
+# If nobody has answered after this long, ask the next model as well.
+NEXT_MODEL_AFTER_S = 3
+# Stop waiting for a better model once a held answer is this old into the lookup.
+USE_BACKUP_AFTER_S = 10
 # The other models reject "minimal", so they get "low" instead.
 MINIMAL_THINKING_MODELS = {"gemini-helium", "gemini-3.5-flash-lite"}
 # What --compare runs: (model, thinking level)
@@ -33,7 +42,7 @@ COMPARISONS = [
 # Another model may still work after these: not found, limit reached, or server trouble.
 TRY_NEXT_MODEL = {404, 429, 500, 502, 503, 504}
 # This is also sent to Google as the deadline for its answer.
-TIMEOUT_MS = 15_000
+TIMEOUT_MS = 30_000
 # For --compare and higher thinking levels, where slow answers are expected.
 LONG_TIMEOUT_MS = 60_000
 LANGUAGES = {"en": "English", "ja": "Japanese"}
@@ -112,38 +121,109 @@ def api_error_message(error: errors.APIError) -> str:
     return f"{reasons.get(error.code, 'server error')} ({error.code}: {error.message})"
 
 
+@dataclass
+class Attempt:
+    model: str
+    message: str
+    reading: Reading | None = None
+    fatal: bool = False  # another model would fail the same way
+
+
+def attempt(
+    client: genai.Client, model: str, thinking: str, line: str, context: str, explain_in: str
+) -> Attempt:
+    """Ask one model once, and turn every expected failure into a message."""
+    if thinking == "minimal" and model not in MINIMAL_THINKING_MODELS:
+        thinking = "low"
+    try:
+        reading, note = explain(client, model, thinking, line, context, explain_in)
+        return Attempt(model, f"answered with {thinking} thinking ({note})", reading)
+    except errors.APIError as error:
+        return Attempt(model, api_error_message(error), fatal=error.code not in TRY_NEXT_MODEL)
+    except ValidationError:
+        return Attempt(model, "the answer was not in the shape we asked for")
+    except httpx2.TimeoutException:
+        return Attempt(model, "took too long")
+    except httpx2.HTTPError as error:
+        message = f"could not reach Gemini. Check your internet connection ({error})"
+        return Attempt(model, message, fatal=True)
+    except Exception as error:  # a crash in a thread would otherwise look like a slow model
+        return Attempt(model, f"unexpected problem: {error!r}", fatal=True)
+
+
+def is_weak(result: Attempt, line: str) -> bool:
+    """A usable answer, but worth waiting a little for a better one."""
+    misquoted = any(phrase.surface not in line for phrase in result.reading.phrases)
+    return result.model == BACKUP_MODEL or misquoted
+
+
 def explain_with_fallback(
-    client: genai.Client, models: list[str], thinking: str, line: str, context: str, explain_in: str
-) -> tuple[str, Reading] | None:
-    """Return the first model that answers and its reading, or None if every model fails."""
-    for model in models:
-        level = thinking
-        if level == "minimal" and model not in MINIMAL_THINKING_MODELS:
-            level = "low"
-        print(f"Asking {model} ({level} thinking)... ", end="", flush=True)
-        start = time.perf_counter()
-        fatal = False
-        reading = None
-        try:
-            reading, note = explain(client, model, level, line, context, explain_in)
-            result = f"answered ({note})"
-        except errors.APIError as error:
-            result = api_error_message(error)
-            fatal = error.code not in TRY_NEXT_MODEL
-        except ValidationError:
-            result = "the answer was not in the shape we asked for"
-        except httpx2.TimeoutException:
-            result = "took too long"
-        except httpx2.HTTPError as error:
-            result = f"could not reach Gemini. Check your internet connection ({error})"
-            fatal = True
-        # Measured here, not by Gemini, and shown for failed calls too.
-        print(f"{time.perf_counter() - start:.1f} s, {result}")
-        if reading:
-            return model, reading
-        if fatal:
+    client: genai.Client,
+    models: list[str],
+    thinking: str,
+    line: str,
+    context: str,
+    explain_in: str,
+    give_up_after_s: float,
+) -> Attempt | None:
+    """Ask one model, bring in the next if it is slow or fails, and return the first good answer."""
+    results: queue.Queue[Attempt] = queue.Queue()
+    waiting_to_start = list(models)
+    running = 0
+    held: Attempt | None = None
+    start = time.perf_counter()
+    next_start = 0.0
+
+    def log(text: str) -> None:
+        # Measured here, not by Gemini.
+        print(f"[{time.perf_counter() - start:4.1f} s] {text}", flush=True)
+
+    def ask(model: str) -> None:
+        results.put(attempt(client, model, thinking, line, context, explain_in))
+
+    while waiting_to_start or running:
+        now = time.perf_counter() - start
+        if now >= give_up_after_s:
             break
-    return None
+        if held and now >= USE_BACKUP_AFTER_S:
+            break
+        if waiting_to_start and now >= next_start:
+            model = waiting_to_start.pop(0)
+            log(f"Asking {model}")
+            # Daemon threads: a slow request we no longer need cannot keep the program open.
+            threading.Thread(target=ask, args=(model,), daemon=True).start()
+            running += 1
+            next_start = now + NEXT_MODEL_AFTER_S
+            continue
+
+        wake_at = [give_up_after_s]
+        if waiting_to_start:
+            wake_at.append(next_start)
+        if held:
+            wake_at.append(USE_BACKUP_AFTER_S)
+        try:
+            result = results.get(timeout=max(0.01, min(wake_at) - now))
+        except queue.Empty:
+            continue
+
+        running -= 1
+        log(f"{result.model}: {result.message}")
+        if result.fatal:
+            break
+        if result.reading and not is_weak(result, line):
+            return result
+        if result.reading:
+            # Between two weak answers, prefer the one that is not from the backup model.
+            if held is None or held.model == BACKUP_MODEL:
+                held = result
+        else:
+            next_start = 0.0  # it failed, so do not wait before asking the next one
+
+    if held:
+        log(f"Using the answer from {held.model}")
+    elif running and not waiting_to_start:
+        log("Gave up waiting")
+    return held
 
 
 def main() -> int:
@@ -170,10 +250,12 @@ def main() -> int:
     load_dotenv()
     jobs = [(args.line, args.context, args.explain_in)] if args.line else SAMPLES
     long_wait = args.compare or args.thinking != "minimal"
+    timeout_ms = LONG_TIMEOUT_MS if long_wait else TIMEOUT_MS
+    give_up_after_s = timeout_ms / 1000 + 2  # lets Google's own timeout message arrive first
     try:
         # One attempt per model: the library's own retries would multiply with our fallbacks.
         client = genai.Client(
-            http_options={"timeout": LONG_TIMEOUT_MS if long_wait else TIMEOUT_MS, "retry_options": {"attempts": 1}}
+            http_options={"timeout": timeout_ms, "retry_options": {"attempts": 1}}
         )
     except ValueError:
         print("No API key found. Copy .env.example to .env and add your key.", file=sys.stderr)
@@ -183,22 +265,26 @@ def main() -> int:
         line, context, explain_in = jobs[0]
         for model, thinking in COMPARISONS:
             print()
-            answer = explain_with_fallback(client, [model], thinking, line, context, explain_in)
+            answer = explain_with_fallback(
+                client, [model], thinking, line, context, explain_in, give_up_after_s
+            )
             if answer:
-                show(line, answer[1])
+                show(line, answer.reading)
         return 0
 
     models = [args.model] if args.model else list(MODELS)
     for line, context, explain_in in jobs:
         print()
-        answer = explain_with_fallback(client, models, args.thinking, line, context, explain_in)
+        answer = explain_with_fallback(
+            client, models, args.thinking, line, context, explain_in, give_up_after_s
+        )
         if answer is None:
             print("No model could explain this line.", file=sys.stderr)
             return 1
-        model, reading = answer
-        show(line, reading)
-        # Start the next line with the model that just worked.
-        models = models[models.index(model):]
+        show(line, answer.reading)
+        if answer.model != BACKUP_MODEL:
+            # Ask the model that just worked first next time.
+            models.sort(key=lambda model: model != answer.model)
     return 0
 
 
