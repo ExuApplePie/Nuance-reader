@@ -70,8 +70,6 @@ def explain(
     client: genai.Client, model: str, thinking: str, line: str, context: str, explain_in: str
 ) -> tuple[Reading, str]:
     """Return the reading and a short note on how many tokens it took."""
-    if thinking == "minimal" and model not in MINIMAL_THINKING_MODELS:
-        thinking = "low"
     response = client.models.generate_content(
         model=model,
         contents=build_prompt(line, context, explain_in),
@@ -117,12 +115,15 @@ def explain_with_fallback(
 ) -> tuple[str, Reading] | None:
     """Return the first model that answers and its reading, or None if every model fails."""
     for model in models:
-        print(f"Asking {model} ({thinking} thinking)... ", end="", flush=True)
+        level = thinking
+        if level == "minimal" and model not in MINIMAL_THINKING_MODELS:
+            level = "low"
+        print(f"Asking {model} ({level} thinking)... ", end="", flush=True)
         start = time.perf_counter()
         fatal = False
         reading = None
         try:
-            reading, note = explain(client, model, thinking, line, context, explain_in)
+            reading, note = explain(client, model, level, line, context, explain_in)
             result = f"answered ({note})"
         except errors.APIError as error:
             result = api_error_message(error)
