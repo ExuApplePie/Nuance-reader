@@ -1,0 +1,17 @@
+# Settings you may want to change. API keys go in .env, never here.
+
+[gemini]
+# Asked in this order. Keep only free-tier models here.
+models = ["gemini-helium", "gemini-4-hydrogen"]
+thinking = "minimal"
+# Other models reject "minimal", so they get "low" instead.
+minimal_thinking_models = ["gemini-helium"]
+# If nobody has answered after this long, ask the next model as well.
+next_model_after_s = 3
+# Wait this long before asking a busy model again: first retry, then second.
+retry_waits_s = [1, 4]
+# Also sent to Google as the deadline for its answer.
+timeout_s = 30
+
+[phrases]
+max_hints = 10

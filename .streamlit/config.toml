@@ -1,0 +1,22 @@
+[server]
+# Only this computer can open the page.
+address = "localhost"
+showEmailPrompt = false
+
+[client]
+toolbarMode = "viewer"  # hides the Deploy button
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#2446C7"
+backgroundColor = "#F2F4F3"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#17211F"
+borderColor = "#76827E"
+linkColor = "#2446C7"
+baseRadius = "8px"
+showWidgetBorder = true
+font = "'Zen Kaku Gothic New':https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap, sans-serif"

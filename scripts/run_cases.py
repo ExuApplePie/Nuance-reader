@@ -3,26 +3,30 @@
     python scripts/run_cases.py
     python scripts/run_cases.py --model gemini-4-hydrogen --only ja
 
-It uses the same fallback as try_gemini.py, and the report says which model answered.
+It calls the same engine as the app, and the report says which model answered.
 With --model, every answer comes from that model, which is fairer for comparing models.
+Nothing is saved to the app's history or phrase list.
 """
 
 import argparse
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from try_gemini import MODELS, TIMEOUT_MS, Attempt, explain_with_fallback, make_client, misquotes
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
+from engine.engine import Engine
+from engine.models import ReadRequest, ReadResult
+from parts.config import ROOT, load_settings, tomllib
+from parts.database import Database
+from parts.llm import GeminiClient
+from parts.phrase_list import PhraseList
+from parts.store import Store
 
-ROOT = Path(__file__).resolve().parent.parent
 # Each line is explained in the other language, because that is what a learner needs.
 EXPLAIN_IN = {"ja": "en", "en": "ja"}
 STOP_AFTER_FAILURES = 3
@@ -38,11 +42,6 @@ class Case:
     before: str = ""
     speaker: str = ""
     tone: str = ""
-
-    @property
-    def context(self) -> str:
-        speaker = f"(Speaker: {self.speaker})" if self.speaker else ""
-        return "\n".join(part for part in (self.before, speaker) if part)
 
 
 def load_cases(language: str) -> list[Case]:
@@ -66,28 +65,28 @@ def load_cases(language: str) -> list[Case]:
     return cases
 
 
-def report_section(number: int, case: Case, answer: Attempt | None, seconds: float) -> str:
+def report_section(number: int, case: Case, result: ReadResult, seconds: float) -> str:
     rows = [f"## {number}. {case.text}", ""]
     if case.before:
         rows.append(f"- **Before it:** {case.before}")
     if case.speaker:
         rows.append(f"- **Speaker:** {case.speaker}")
     rows += [f"- **True meaning:** {case.meaning}", f"- **True tone:** {case.tone or '-'}", ""]
-    if answer is None:
-        return "\n".join([*rows, f"**No answer** after {seconds:.1f} s.", ""])
+    reading = result.reading
+    if reading is None:
+        why = f"**No answer** after {seconds:.1f} s ({result.failure})."
+        return "\n".join([*rows, why, ""])
 
-    reading = answer.reading
     rows += [
         f"**AI meaning:** {reading.meaning}",
         "",
         f"**AI tone:** {reading.tone}",
         "",
-        f"**AI certainty:** {reading.certainty} ({answer.model}, {seconds:.1f} s)",
+        f"**AI certainty:** {reading.certainty} ({result.model}, {seconds:.1f} s)",
         "",
     ]
-    rows += [f"- {p.surface} ({p.standard_form}): {p.meaning}" for p in reading.phrases]
-    if misquotes(reading, case.text):
-        rows += ["", "**Warning:** it quoted a phrase that is not in the line."]
+    rows += [f"- Or: {other}" for other in reading.alternatives]
+    rows += [f"- {p.surface} ({p.standard_form or '-'}): {p.meaning}" for p in reading.phrases]
     rows += ["", "Judge: [ ] right  [ ] partly right  [ ] wrong", "", "Notes:", ""]
     return "\n".join(rows)
 
@@ -103,48 +102,66 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        cases = [case for lang in EXPLAIN_IN if args.only in (None, lang) for case in load_cases(lang)]
+        cases = [
+            case for lang in EXPLAIN_IN if args.only in (None, lang) for case in load_cases(lang)
+        ]
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
     if not cases:
         print("No test lines found. Add some in data/cases.", file=sys.stderr)
         return 1
-    client = make_client(TIMEOUT_MS)
-    if client is None:
+    settings = load_settings()
+    if not settings.gemini_api_key:
+        print("No API key found. Copy .env.example to .env and add your key.", file=sys.stderr)
         return 1
+    if args.model:
+        settings.gemini.models = [args.model]
+    client = GeminiClient(settings.gemini_api_key, settings.gemini)
 
-    models = [args.model] if args.model else MODELS
+    # Confirmed phrases are used as hints, like in the app, but from a temporary database.
+    with tempfile.TemporaryDirectory() as folder:
+        database = Database(Path(folder) / "test.db", ROOT / "migrations")
+        phrases = PhraseList(database, ROOT / "data" / "phrases.csv", settings.phrases.max_hints)
+        store = Store(database, Path(folder) / "cards", settings.person)
+        return run_all(Engine(phrases, store, client), cases, args.model or "fallback")
 
+
+def run_all(engine: Engine, cases: list[Case], name: str) -> int:
     def run(number: int, case: Case) -> tuple[bool, str]:
         start = time.perf_counter()
-        answer = explain_with_fallback(
-            client,
-            models,
-            "minimal",
-            case.text,
-            case.context,
-            EXPLAIN_IN[case.language],
-            TIMEOUT_MS / 1000 + 2,
-            label=f"Line {number}: ",
+        result = engine.read(
+            ReadRequest(
+                text=case.text,
+                context=[case.before] if case.before else [],
+                speaker=case.speaker,
+                explain_in=EXPLAIN_IN[case.language],
+                remember=False,
+            )
         )
-        section = report_section(number, case, answer, time.perf_counter() - start)
-        return answer is not None, section
+        seconds = time.perf_counter() - start
+        outcome = result.failure or f"answered by {result.model}"
+        print(
+            f"{number}/{len(cases)}  {seconds:4.1f} s, {outcome}: {case.text}\n", end="", flush=True
+        )
+        return result.reading is not None, report_section(number, case, result, seconds)
 
     started = datetime.now()
-    name = args.model or "fallback"
     report = ROOT / "results" / f"{started:%Y-%m-%d-%H%M%S}-{name}.md"
     report.parent.mkdir(exist_ok=True)
     heading = f"# Test run: {name}\n\n{started:%Y-%m-%d %H:%M}, {len(cases)} lines\n"
     sections: dict[int, str] = {}
     answered = failures_in_a_row = 0
-    # Each line is its own request, so lines cannot influence each other and one failure loses one line.
+    # Each line is its own request, so lines cannot influence each other.
     with ThreadPoolExecutor(LINES_AT_ONCE) as pool:
-        jobs = {pool.submit(run, number, case): number for number, case in enumerate(cases, start=1)}
+        jobs = {
+            pool.submit(run, number, case): number for number, case in enumerate(cases, start=1)
+        }
         for job in as_completed(jobs):
             ok, sections[jobs[job]] = job.result()
             # Saved after every line, so stopping early keeps what is done.
-            report.write_text("\n".join([heading, *(sections[n] for n in sorted(sections))]), encoding="utf-8")
+            done = [sections[n] for n in sorted(sections)]
+            report.write_text("\n".join([heading, *done]), encoding="utf-8")
             answered += ok
             failures_in_a_row = 0 if ok else failures_in_a_row + 1
             if failures_in_a_row == STOP_AFTER_FAILURES:

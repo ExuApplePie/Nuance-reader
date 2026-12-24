@@ -8,10 +8,10 @@ Build a small app that explains what a line of Japanese or English really means,
 
 | Area | Choice | Why | Change it when |
 | --- | --- | --- | --- |
-| Language | Python or C#, still being decided | Python is quicker to build with. C# is closer to C++. The design is the same for both | Decide before stage 1 |
-| Interface | Streamlit (Python) or Blazor (C#) | Both make a web page with little or no JavaScript | Strangers start using it |
+| Language | Python, for now | It is quicker to build with. The design would be the same in C# | We both prefer C# |
+| Interface | Streamlit | It makes a web page with little or no JavaScript | Strangers start using it |
 | Structure | One app, four modules | Two users do not need separate services | The interface and engine need separate deploys |
-| Data shapes | Typed classes (Pydantic models or C# records) | One definition drives the model’s output, validation and the interface | No planned change |
+| Data shapes | Typed classes (Pydantic models) | One definition drives the model’s output, validation and the interface | No planned change |
 | Model | Gemini free tier for Read, Claude Haiku 5.5 for Send | Works on any laptop, and costs nothing or close to it | It misses the bar on the test set |
 | Shared data | Text files in a public Git repository, loaded into SQLite | Both people can edit them, and every change has a history | A third person joins |
 | Local history | SQLite | A small database in one file, with nothing to host | Lookups must sync between computers |
@@ -110,7 +110,7 @@ When the gap is small, the answer is “fine to send” with no rewrite. The too
 
 ## Classes
 
-The engine has two public methods, one per mode. It returns typed results that the interface can show without parsing any text.
+The engine has two public methods, one per mode. Each returns a typed result: the answer, or a failure code with the phrase list matches. The interface never parses any text.
 
 ![Engine depends on three small parts](images/classes.png)
 
@@ -120,12 +120,12 @@ Solid arrows mean “uses,” dashed arrows mean “takes as input,” the hollo
 
 Labels are used instead of percentages because a model’s “87% sure” is not a measured number. `FakeClient` returns canned answers, so tests run free, offline and without an API key.
 
-The result class is also the instruction to the model. This is the Python version, and C# would follow the same shape:
+The result class is also the instruction to the model. Every field is required, and an empty string means “none”:
 
 ```python
 class Phrase(BaseModel):
     surface: str = Field(description="Copied exactly from the input")
-    standard_form: str | None
+    standard_form: str
     meaning: str
     reusable: bool = Field(description="True if other people commonly say it")
 
@@ -256,7 +256,7 @@ Starting values, to adjust once there is real data:
 1. Ask Gemini Helium with minimal thinking.
 2. If nothing has come back after 3 seconds, also ask Gemini 4 Hydrogen. If Helium fails, ask Hydrogen at once.
 3. Use the first good answer and ignore the rest. Next time, start with the model that won.
-4. Hold back an answer with a misquoted phrase. Use it only if nothing better arrives within 10 seconds, and label it in the app.
+4. If the answer fails a check, such as a misquoted phrase, ask once more and say what was wrong. If that fails too, show phrase list matches instead.
 
 The older 3.x models are left out. In testing, 3.5 Flash-Lite invented a standard form, and 3.8 Flash never answered.
 
@@ -277,18 +277,18 @@ Failures outside the model call:
 
 ## Repository and build order
 
-The folders mirror the architecture (Python names shown), and the beginner-friendly work sits in `data` and `prompts`.
+The folders mirror the architecture, and the beginner-friendly work sits in `data` and `prompts`.
 
 ```
 nuance-reader/
   app/        Read, Check, People, Phrase list, Health
-  engine/     engine.py, models.py, checks.py
-  parts/      phrase_list.py, llm.py, store.py, trace.py
+  engine/     engine.py, models.py, checks.py, prompts.py
+  parts/      phrase_list.py, llm.py, store.py, trace.py, database.py, config.py
   prompts/    read.md, send_landing.md, send_compare.md
   data/       phrases.csv, cases/, cards/ (ignored by Git)
   migrations/ numbered database upgrades
   config.toml models, limits, timeouts
-  evals/      run.py
+  scripts/    try_gemini.py, run_cases.py
   tests/      unit tests using FakeClient
 ```
 
@@ -316,7 +316,7 @@ The largest risk is a confident wrong answer that neither learner notices.
 
 Still to decide:
 
-- [ ] Python or C#?
+- [x] Python or C#? Python for now.
 - [ ] Option A, a copy on each computer, or option B, one shared website?
 - [ ] What made English books hard: unknown words, long sentences, or hidden meaning?
 - [ ] Which tasks does each person want?
