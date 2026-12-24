@@ -61,10 +61,7 @@ RETRY_SAME_MODEL = {500, 502, 503}
 
 
 class GeminiClient:
-    """Asks one free model, and brings in the next if it is slow or fails.
-
-    Google may use free-tier text to improve its products, so never send private messages here.
-    """
+    """Asks one free model, and brings in the next if it is slow or fails."""
 
     def __init__(self, api_key: str, settings: GeminiSettings):
         self.settings = settings

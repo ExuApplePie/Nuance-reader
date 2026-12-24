@@ -13,7 +13,6 @@ def page() -> None:
         st.text_area(t("line"), key="read_line", height=110)
         st.text_area(t("before"), key="read_before", height=80)
         st.text_input(t("speaker"), key="read_speaker")
-        st.checkbox(t("private"), key="read_private", help=t("private_note"))
         pressed = st.button(t("explain"), type="primary")
     with right, st.container(border=True, key="card_read"):
         if pressed:
@@ -39,7 +38,6 @@ def explain(extra_context: str = "") -> None:
         context=[part for part in (state.read_before.strip(), extra_context) if part],
         speaker=state.read_speaker.strip(),
         explain_in=state.language,
-        private=state.read_private,
         remember=not app.demo,
     )
     with st.spinner(t("asking")):
@@ -82,6 +80,6 @@ def show_failure(result: ReadResult) -> None:
     if result.matches:
         st.caption(t("known_phrases"))
         ui.phrase_table([(m.text, m.standard_form or "-", m.meaning) for m in result.matches])
-    if result.failure != "not_connected" and st.button(t("try_again")):
+    if st.button(t("try_again")):
         explain()
         st.rerun()

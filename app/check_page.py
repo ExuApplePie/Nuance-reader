@@ -30,13 +30,8 @@ def page() -> None:
             st.info(t("need_card"))
             if st.button(t("add_person")):
                 ui.go_to("people")
-        st.caption(t("private_note"))
-        ready = app.engine.private_client is not None
-        pressed = st.button(t("check"), type="primary", disabled=not (ready and cards))
+        pressed = st.button(t("check"), type="primary", disabled=not cards)
     with right, st.container(border=True, key="card_check"):
-        if not ready:
-            st.info(t("check_not_ready"))
-            return
         if pressed:
             check()
         result = st.session_state.get("check_result")

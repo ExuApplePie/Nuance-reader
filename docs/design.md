@@ -12,23 +12,22 @@ Build a small app that explains what a line of Japanese or English really means,
 | Interface | Streamlit | It makes a web page with little or no JavaScript | Strangers start using it |
 | Structure | One app, four modules | Two users do not need separate services | The interface and engine need separate deploys |
 | Data shapes | Typed classes (Pydantic models) | One definition drives the model’s output, validation and the interface | No planned change |
-| Model | Gemini free tier for Read, Claude Haiku 5.5 for Send | Works on any laptop, and costs nothing or close to it | It misses the bar on the test set |
+| Model | Gemini free tier | Works on any laptop, and costs nothing | It misses the bar on the test set |
 | Shared data | Text files in a public Git repository, loaded into SQLite | Both people can edit them, and every change has a history | A third person joins |
 | Local history | SQLite | A small database in one file, with nothing to host | Lookups must sync between computers |
 | Observability | Local metrics, events, logs and traces (MELT) | Explains failures without a monitoring server | The app is hosted for other people |
 
 ### Models and cost
 
-Read mode is free, and Send mode costs about 1 US dollar per 1,000 checks. The split follows privacy: free tiers may use what you send.
+Everything uses the free Gemini tier. Google may use what we send to improve its products, and we are both fine with that.
 
 | Text | Model | Cost | Is the text used to improve products? |
 | --- | --- | --- | --- |
-| Book and game lines (Read) | [Gemini Helium, free tier](https://aistudio.google.com/docs/pricing) | Free, with usage limits | Yes |
-| Private messages (Send, or Read on a private message) | [Claude Haiku 5.5, paid](https://platform.claude.com/docs/en/about-claude/pricing) | About 0.05 US cents per model call | [Not for training by default](https://privacy.claude.com/en/articles/7996885), unless you opt in or send feedback |
+| Everything (Read and Send) | [Gemini Helium, free tier](https://aistudio.google.com/docs/pricing) | Free, with usage limits | Yes |
 
-The Haiku estimate assumes 1,500 tokens in and 700 out per call, at $0.10 and $0.50 per million tokens. Send mode makes two calls.
+Send mode makes two calls per check, so it uses the free limits twice as fast.
 
-If a free limit is reached, the app says so and shows any phrase list matches. It never switches to a paid model by itself.
+If a free limit is reached, the app says so and shows any phrase list matches.
 
 ### Where it runs
 
@@ -38,13 +37,13 @@ The suggested start is option A in the [diagrams](diagrams/en/README.md): each p
 | --- | --- |
 | Code, prompts, phrase list, test cases we wrote ourselves | API keys, lookup history, feedback, all relationship cards |
 
-Gemini is [available in both Canada and Japan](https://ai.google.dev/gemini-api/docs/available-regions). A correction worth sharing is added to the phrase list or the test cases, so private lookups stay private to each person.
+Gemini is [available in both Canada and Japan](https://ai.google.dev/gemini-api/docs/available-regions). A correction worth sharing is added to the phrase list or the test cases, and each person’s lookups stay on their own computer.
 
 The repository is public, so anyone can read it, but only collaborators can change it. Three rules keep it safe to publish:
 
 - **Test lines are our own.** Never copy them from books or games.
 - **Personal data stays off GitHub.** API keys, relationship cards and the local database are ignored by Git.
-- **Phrase entries are checked first.** Before confirming one, make sure it holds only the phrase and its meaning, with nothing from a private conversation.
+- **Phrase entries are checked first.** Before confirming one, make sure it holds only the phrase and its meaning, with nothing personal in it.
 
 Deleting a file later does not remove it from the Git history, so check before committing.
 
@@ -52,7 +51,7 @@ Option B, one shared website, can wait until someone wants to use the tool witho
 
 ## Scope
 
-Version 1 is **Read** mode for two people. **Send** mode follows once Read mode beats a plain chatbot prompt on the test set.
+Version 1 is **Read** mode for two people. **Send** mode is connected too, but we test and improve Read first.
 
 | Mode | You give it | You get back |
 | --- | --- | --- |
@@ -141,7 +140,7 @@ reading = Reading.model_validate_json(response.text)
 # still goes through our own checks
 ```
 
-`ClaudeClient` joins `GeminiClient` in stage 5. Both follow the same `LLMClient` protocol, so the engine does not change.
+Any other AI service can be added later as a new class that follows the same `LLMClient` protocol, so the engine does not change.
 
 ## Data and memory
 
@@ -158,14 +157,14 @@ Memory is a short card that people can read and edit, not a stored chat history.
 
 **Setting up a card.** The People page starts from a template: friend, coworker, boss or teacher. You adjust a few choices and save. When you check a message, you pick the person, and call 1 reads the draft using that card.
 
-**Who sees a card.** Every card is saved only on your own computer, in a folder that Git ignores. A card is sent to the paid model along with the draft when you check a message to that person, so use a nickname. For the card about the two collaborators, each person keeps a copy.
+**Who sees a card.** Every card is saved only on your own computer, in a folder that Git ignores. A card is sent to Gemini along with the draft when you check a message to that person, so use a nickname. For the card about the two collaborators, each person keeps a copy.
 
 **How the card learns.** After a Send check, the engine may suggest one change, such as “Teasing seems fine between you.” It is saved only when a person accepts it. When the card about the two collaborators changes, send the other person the new copy, because hidden notes about each other would damage trust.
 
 **How the phrase list builds itself.** The prompt asks the AI to return every phrase it explains, with a standard form, a meaning, and whether it is reusable. Ordinary code then decides what to save:
 
 1. Drop phrases that fail the exact-quote check.
-2. Skip phrases already in the phrase list, one-off phrases, and anything from a private message.
+2. Skip phrases already in the phrase list and one-off phrases.
 3. Save the rest with the status `new`.
 4. A person confirms, fixes or deletes each new entry with one click.
 
@@ -233,7 +232,7 @@ Every lookup leaves a local record of what happened, and every failure ends in a
 
 The language’s standard logging library and one small trace helper cover all four. Span fields follow OpenTelemetry names, so a hosted version could export them later.
 
-**Logs never contain private text.** They hold lengths, counts, IDs, model names, prompt versions and error types. They never hold messages, relationship cards or API keys.
+**Logs never contain message text.** They hold lengths, counts, IDs, model names, prompt versions and error types. They never hold messages, relationship cards or API keys.
 
 **Health page.** It shows the last 7 days of metrics and recent failures. After three failed lookups in a row, a banner appears in the app. A “Copy report” button copies one trace, without any message text, so either person can send it to the other for debugging.
 
@@ -249,9 +248,8 @@ Starting values, to adjust once there is real data:
 - The same model is retried only when no other model is left. Retries wait about 1 second, then 4, with a little randomness. If the service says how long to wait, use that instead.
 - Turn off the model library’s own retries, or they multiply with ours.
 - In Send mode, a failed second call retries alone. The first result is kept.
-- A failure never switches a lookup to a paid model, or sends private text to a free one.
 
-**Slow free models: a staggered start.** Free-tier response times are unpredictable. In our first two tests, the same model took 2 seconds once and timed out after 60 the next time, and a 34-second answer used no thinking tokens, so the time was spent waiting. Asking models one after another adds those waits together. Asking both every time would use up the free limits. So Read mode does this:
+**Slow free models: a staggered start.** Free-tier response times are unpredictable. In our first two tests, the same model took 2 seconds once and timed out after 60 the next time, and a 34-second answer used no thinking tokens, so the time was spent waiting. Asking models one after another adds those waits together. Asking both every time would use up the free limits. So the app does this:
 
 1. Ask Gemini Helium with minimal thinking.
 2. If nothing has come back after 3 seconds, also ask Gemini 4 Hydrogen. If Helium fails, ask Hydrogen at once.
@@ -260,7 +258,7 @@ Starting values, to adjust once there is real data:
 
 The older 3.x models are left out. In testing, 3.5 Flash-Lite invented a standard form, and 3.8 Flash never answered.
 
-Both models come from one company, so a wider outage can still stop them. Then the app falls back to phrase list matches. Private messages never go through this list, because it uses free models.
+Both models come from one company, so a wider outage can still stop them. Then the app falls back to phrase list matches.
 
 Failures outside the model call:
 
@@ -298,7 +296,31 @@ nuance-reader/
 | 2. Checks | Build the engine, the self-building phrase list and error recovery | Write the quote check and confirm the first phrases | A wrong quote is caught, and a fake outage is handled |
 | 3. App page | Build the Read, Phrase list and Health pages | Write the Japanese labels and add the feedback buttons | We both use it for our own reading |
 | 4. Test | Compare our tool with a plain AI prompt | Judge how well it explains Japanese lines | We know if it beats the plain prompt |
-| 5. Messages | Connect Claude, then build the message check and the People page | Make the first card, then try real English drafts | It has caught a real misunderstanding |
+| 5. Messages | Build the message check and the People page | Make the first card, then try real English drafts | It has caught a real misunderstanding |
+
+## To do
+
+In rough order:
+
+- [ ] **Flashcards for the phrase list.** Learn phrases with FSRS so the list cannot pile up. See the plan below.
+- [ ] **Select a phrase yourself** on the Read page and see what it means.
+- [ ] **Daily backup** of the local database, kept for 7 days.
+
+### Flashcards with FSRS
+
+The phrase list grows with every lookup, so it needs a way to shrink. Each person learns their phrases as flashcards, and a learned phrase leaves their list. FSRS is the scheduling method that picks when to show each card again, just before you would forget it. The Python package `fsrs` does the calculation.
+
+1. **In.** Once a phrase is confirmed, it joins your deck. The front shows the phrase, and the back shows the standard form and meaning.
+2. **Review.** You answer Again, Hard, Good or Easy, and FSRS sets the next date.
+3. **Limit.** At most 30 phrases can be in learning at once. FSRS only decides when to review, so this limit is what stops the pile-up. When it is full, confirmed phrases wait in a queue and the app asks you to review.
+4. **Out.** When FSRS estimates that you would still remember a phrase after 90 days, it leaves your list. With a “Good” every time, that takes about 5 reviews over 2 months. An “I know this” button skips straight to this step.
+
+Each person has their own deck and progress, saved in SQLite on their own computer. The shared `phrases.csv` does not change when someone reviews a card.
+
+Still to decide:
+
+- [ ] When a phrase is learned, do we hide it or delete it? Suggested: hide it from that person’s list, and delete it from the shared file only once both people have learned it. Until then, it still helps the AI as a hint.
+- [ ] Are 30 phrases and 90 days the right starting numbers?
 
 ## Risks and open decisions
 
@@ -308,11 +330,10 @@ The largest risk is a confident wrong answer that neither learner notices.
 | --- | --- |
 | Confident but wrong | Exact-quote check, visible alternatives, feedback on every lookup |
 | Pasted text contains instructions to the model | Mark the text as data in the prompt, and give the model no tools |
-| Private messages reach a free tier that may use them | A “private” switch sends text only to the paid model, and it is always on in Send mode. Keep keys, cards and SQLite out of Git |
 | Book and game lines are copyrighted | Write our own test lines, and never commit copied ones |
-| Something private is pushed to the public repository | Git ignores keys, cards and the database. Check each phrase entry before confirming it |
+| Something personal is pushed to the public repository | Git ignores keys, cards and the database. Check each phrase entry before confirming it |
 | Culture turns into stereotypes | Prompts describe this speaker and relationship, never “Japanese people think” |
-| Logs leak private messages | Log only lengths, counts and IDs, and test that a marker phrase never appears |
+| Logs leak message text | Log only lengths, counts and IDs, and test that a marker phrase never appears |
 
 Still to decide:
 
@@ -322,5 +343,4 @@ Still to decide:
 - [ ] Which tasks does each person want?
 
 * [ ] Is each person’s stronger language the one used for explanations?
-* [ ] Does Haiku explain Japanese well enough to replace Gemini? If so, use one provider for everything.
 * [ ] Is [SudachiPy](https://github.com/WorksApplications/Sudachi) worth adding? It normalizes some contracted forms, such as ちゃあ → ては. Try it after stage 4 if missed slurred forms are a common error.

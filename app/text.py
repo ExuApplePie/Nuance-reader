@@ -17,8 +17,6 @@ TEXT = {
         "line": "Line",
         "before": "What came before it (optional)",
         "speaker": "Who is speaking? (optional)",
-        "private": "This is a private message",
-        "private_note": "Private messages never go to a free AI service.",
         "explain": "Explain",
         "asking": "Asking the AI…",
         "read_empty": "Paste a line, then press Explain.",
@@ -57,8 +55,6 @@ TEXT = {
         "check": "Check",
         "check_empty": "Write a draft and what you mean by it, then press Check.",
         "need_draft": "Add your draft and what you mean first.",
-        "check_not_ready": "Checking messages is not connected yet. It needs a paid AI service,"
-        " because private messages never go to a free one.",
         "you_mean": "You mean",
         "lands_as": "It may land as",
         "why": "Why",
@@ -120,8 +116,8 @@ TEXT = {
         "already_there": "That phrase is already in the list.",
         "phrases_empty": "Nothing found.",
         "showing": "Showing {shown} of {total}. Search to narrow it down.",
-        "public_note": "This list is public on GitHub. Before confirming, check that nothing comes"
-        " from a private conversation.",
+        "public_note": "This list is public on GitHub. Before confirming, check that there is nothing"
+        " personal in it.",
         "skipped": "Skipped, because these could not be read:",
         # Health
         "health_title": "Health",
@@ -143,8 +139,6 @@ TEXT = {
         "fail_offline": "Could not reach the AI service. Check your internet connection.",
         "fail_bad_answer": "The AI's answer did not pass our checks, so it is not shown.",
         "fail_not_found": "The AI model was not found. Check the names in config.toml.",
-        "fail_not_connected": "Private messages need a paid AI service, which is not connected yet."
-        " Nothing was sent.",
         "fail_no_card": "That person's card is missing. Pick someone else.",
         "fail_unexpected": "Something went wrong. The Health page has the details.",
     },
@@ -161,8 +155,6 @@ TEXT = {
         "line": "文",
         "before": "その前の文（なくてもOK）",
         "speaker": "誰のセリフ？（なくてもOK）",
-        "private": "個人的なメッセージです",
-        "private_note": "個人的なメッセージは、無料のAIサービスには送りません。",
         "explain": "説明する",
         "asking": "AIに聞いています…",
         "read_empty": "文を貼り付けて「説明する」を押してください。",
@@ -199,8 +191,6 @@ TEXT = {
         "check": "確認する",
         "check_empty": "下書きと伝えたいことを書いて「確認する」を押してください。",
         "need_draft": "先に下書きと伝えたいことを入力してください。",
-        "check_not_ready": "メッセージ確認はまだつながっていません。個人的なメッセージは無料のAIには"
-        "送らないので、有料のAIサービスが必要です。",
         "you_mean": "あなたの意図",
         "lands_as": "こう伝わるかも",
         "why": "理由",
@@ -259,7 +249,7 @@ TEXT = {
         "already_there": "そのフレーズはもうあります。",
         "phrases_empty": "見つかりませんでした。",
         "showing": "{total}件のうち{shown}件を表示しています。検索で絞り込めます。",
-        "public_note": "この一覧はGitHubで公開されます。確認する前に、個人的な会話の内容が入っていないか"
+        "public_note": "この一覧はGitHubで公開されます。確認する前に、個人的な内容が入っていないか"
         "見てください。",
         "skipped": "読み込めなかったので、飛ばしました：",
         "health_title": "動作状況",
@@ -280,8 +270,6 @@ TEXT = {
         "fail_offline": "AIサービスにつながりません。インターネット接続を確認してください。",
         "fail_bad_answer": "AIの答えがチェックに通らなかったので、表示していません。",
         "fail_not_found": "AIのモデルが見つかりません。config.toml の名前を確認してください。",
-        "fail_not_connected": "個人的なメッセージには有料のAIサービスが必要ですが、まだつながっていません。"
-        "何も送信していません。",
         "fail_no_card": "その相手のカードが見つかりません。ほかの相手を選んでください。",
         "fail_unexpected": "問題が起きました。くわしくは「動作状況」を見てください。",
     },

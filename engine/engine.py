@@ -33,18 +33,10 @@ JAPANESE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
 
 
 class Engine:
-    def __init__(
-        self,
-        phrases: PhraseList,
-        store: Store,
-        public_client: LLMClient,
-        private_client: LLMClient | None = None,
-    ):
-        """public_client may be a free service. Private text only ever goes to private_client."""
+    def __init__(self, phrases: PhraseList, store: Store, client: LLMClient):
         self.phrases = phrases
         self.store = store
-        self.public_client = public_client
-        self.private_client = private_client
+        self.client = client
 
     def read(self, request: ReadRequest) -> ReadResult:
         """Explain a line."""
@@ -55,16 +47,14 @@ class Engine:
         try:
             with trace.span("phrase_list"):
                 result.matches = self.phrases.find(request.text)
-            client = self.private_client if request.private else self.public_client
             answer = self._ask(
-                client,
                 prompts.read_prompt(request, result.matches),
                 Reading,
                 lambda reading: checks.check_reading(reading, request.text),
                 trace,
             )
             result.reading, result.model = answer.value, answer.model
-            if request.remember and not request.private:
+            if request.remember:
                 result.new_phrases = self._save_new_phrases(answer.value.phrases, trace)
         except ModelError as error:
             result.failure = error.reason
@@ -84,14 +74,12 @@ class Engine:
             if card is None:
                 raise ModelError("no_card")
             landing = self._ask(
-                self.private_client,
                 prompts.landing_prompt(draft, card),
                 Landing,
                 lambda value: checks.check_landing(value, draft.text),
                 trace,
             )
             comparison = self._ask(
-                self.private_client,
                 prompts.compare_prompt(draft, landing.value.landing),
                 Comparison,
                 checks.check_comparison,
@@ -111,22 +99,19 @@ class Engine:
 
     def _ask(
         self,
-        client: LLMClient | None,
         prompt: str,
         schema: type[T],
         check: Callable[[T], str | None],
         trace: Trace,
     ) -> Answer[T]:
         """Ask, check the answer, and ask once more if it was wrong."""
-        if client is None:
-            raise ModelError("not_connected")
-        answer = client.ask(prompt, schema, trace.on_model_event)
+        answer = self.client.ask(prompt, schema, trace.on_model_event)
         problem = check(answer.value)
         if problem is None:
             return answer
         trace.event("check_failed", model=answer.model, attempt=1)
         again = f"{prompt}\n\nYour last answer was rejected. {problem}"
-        answer = client.ask(again, schema, trace.on_model_event)
+        answer = self.client.ask(again, schema, trace.on_model_event)
         if check(answer.value) is None:
             return answer
         trace.event("check_failed", model=answer.model, attempt=2)

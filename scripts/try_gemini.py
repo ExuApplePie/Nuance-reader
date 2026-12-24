@@ -5,8 +5,6 @@
     python scripts/try_gemini.py --compare
 
 It uses the same prompt and fallback as the app, but saves nothing.
-The free tier may use what you send to improve Google's products,
-so do not paste private messages here.
 """
 
 import argparse

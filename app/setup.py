@@ -32,10 +32,7 @@ def get_app() -> App:
     store = Store(database, ROOT / "data" / "cards", settings.person)
     is_demo = not settings.gemini_api_key
     if is_demo:
-        fake = FakeClient(demo.reply)
-        engine = Engine(phrases, store, public_client=fake, private_client=fake)
+        client = FakeClient(demo.reply)
     else:
-        # private_client stays empty until stage 5, so private text cannot be sent anywhere.
-        gemini = GeminiClient(settings.gemini_api_key, settings.gemini)
-        engine = Engine(phrases, store, public_client=gemini)
-    return App(engine, phrases, store, settings, is_demo)
+        client = GeminiClient(settings.gemini_api_key, settings.gemini)
+    return App(Engine(phrases, store, client), phrases, store, settings, is_demo)

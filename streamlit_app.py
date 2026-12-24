@@ -12,7 +12,6 @@ KEEP = {
     "read_line": "",
     "read_before": "",
     "read_speaker": "",
-    "read_private": False,
     "check_draft": "",
     "check_intent": "",
 }

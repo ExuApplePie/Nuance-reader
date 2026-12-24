@@ -60,5 +60,5 @@ def app(tmp_path):
         database=database,
         phrases=phrases,
         store=store,
-        engine=lambda public, private=None: Engine(phrases, store, public, private),
+        engine=lambda client: Engine(phrases, store, client),
     )

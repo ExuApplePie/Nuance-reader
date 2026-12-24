@@ -24,7 +24,6 @@ class ReadRequest(BaseModel):
     context: list[str] = []
     speaker: str = ""
     explain_in: Language
-    private: bool = False  # private text never goes to a free AI service
     remember: bool = True  # False for tests and demo mode: nothing is saved
 
 

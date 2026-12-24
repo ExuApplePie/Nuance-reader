@@ -119,9 +119,8 @@ class Store:
         return json.dumps([dict(row) for row in rows], indent=2)
 
     def failing(self) -> bool:
-        """True if the last three lookups all failed. Not having a paid service is no outage."""
-        rows = [row for row in self.recent_lookups() if row["failure"] != "not_connected"]
-        return [row["status"] for row in rows[:3]] == ["failed"] * 3
+        """True if the last three lookups all failed."""
+        return [row["status"] for row in self.recent_lookups()[:3]] == ["failed"] * 3
 
     # Relationship cards
 

@@ -1,10 +1,11 @@
 # Nuance reader
 
-A small app that explains what a line of Japanese or English really means: slang, set phrases, contracted forms and tone. Later, it will also check how a message is likely to land before you send it.
+A small app that explains what a line of Japanese or English really means: slang, set phrases, contracted forms and tone. It can also check how a message is likely to land before you send it.
 
-**Status:** a working skeleton. Read, People, Phrase list and Health work. "Check a message" has its page and logic, but is not connected to an AI yet.
+**Status:** a working skeleton. All five pages work: Read, Check a message, People, Phrase list and Health.
 
 - [Engineering design](docs/design.md)
+- [To-do list](docs/design.md#to-do)
 - [Diagrams and app screens in English](docs/diagrams/en/README.md)
 - [図と画面（日本語）](docs/diagrams/ja/README.md)
 
@@ -61,7 +62,7 @@ The script asks Gemini Helium first. If there is no answer after 3 seconds, it a
 
 Each person uses their own key. `.env` is ignored by Git, so the key stays on your computer.
 
-**Do not paste private messages.** Google may use free-tier text to improve its products.
+What you type is sent to Google, which may use free-tier text to improve its products.
 
 ### Run the test lines
 
@@ -89,4 +90,4 @@ Python 3.10以上と、[Google AI Studio](https://aistudio.google.com/apikey)の
 
 キーは1人ずつ自分のものを使います。`.env` はGitに入らないので、キーは自分のPCだけに残ります。
 
-**個人的なメッセージは入力しないでください。** 無料版に送った文章は、Googleの製品の改善に使われることがあります。
+入力した文章はGoogleに送られます。無料版の文章は、Googleの製品の改善に使われることがあります。
