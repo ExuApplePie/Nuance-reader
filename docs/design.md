@@ -8,7 +8,7 @@ Build a small app that explains what a line of Japanese or English really means,
 
 | Area | Choice | Why | Change it when |
 | --- | --- | --- | --- |
-| Language | Python, for now | It is quicker to build with. The design would be the same in C# | We both prefer C# |
+| Language | Python | It is quicker to build with | Not planned |
 | Interface | Streamlit | It makes a web page with little or no JavaScript | Strangers start using it |
 | Structure | One app, four modules | Two users do not need separate services | The interface and engine need separate deploys |
 | Data shapes | Typed classes (Pydantic models) | One definition drives the model’s output, validation and the interface | No planned change |
@@ -316,7 +316,7 @@ The largest risk is a confident wrong answer that neither learner notices.
 
 Still to decide:
 
-- [x] Python or C#? Python for now.
+- [x] Python or C#? Python.
 - [ ] Option A, a copy on each computer, or option B, one shared website?
 - [ ] What made English books hard: unknown words, long sentences, or hidden meaning?
 - [ ] Which tasks does each person want?
